@@ -54,3 +54,13 @@ The checkpoint will be downloaded and configured in a later implementation task.
 Source setup is in progress.
 
 Dependency verification, DINOv2 loading, checkpoint loading, inference integration, and evaluation will be implemented in subsequent tasks.
+
+## Validation Holdout
+
+`prepare_validation.py` reserves a deterministic, stratified 20% holdout from
+`data/ai/` and `data/human/` (seed `42`) and writes
+`results/validation/validation_manifest.csv`. Because these are the existing
+evaluation videos, this holdout is not an independent unseen validation set.
+If `results/validation/validation_predictions.csv` is absent, the ensemble
+evaluation filters the existing normalized predictions to this manifest and
+reports that those predictions are reused rather than independently evaluated.
