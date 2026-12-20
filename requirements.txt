@@ -8,6 +8,7 @@ sentencepiece
 onnxruntime
 pytest
 pandas
+scikit-learn
 pandas-stubs
 kagglehub
 librosa

@@ -1,0 +1,5 @@
+model,detection_quality,independent_accuracy,independent_recall_ai,inference_time,memory_usage,implementation_complexity,decision
+Model 1 - VideoMAE,Not reliable for selection,0.5384615384615384,0.631578947368421,Not measured separately,Not measured,Medium,Exclude until checkpoint compatibility is fixed
+Model 2 - CommunityForensics,Very poor AI recall,0.5384615384615384,0.05263157894736842,Not measured separately,Not measured,Low to medium,Do not retain as a detector
+Model 3 - VideoMAE-K400 + V-PVP,Best valid independent result,0.6410256410256411,0.5263157894736842,Not measured separately,Not measured,Medium,Retain as primary candidate
+Model 4 - AEGIS,Weak independent generalization,0.48717948717948717,0.47368421052631576,Not measured separately,Not measured,High,Do not retain as a production secondary model
