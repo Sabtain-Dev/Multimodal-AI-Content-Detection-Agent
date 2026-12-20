@@ -1,131 +1,149 @@
-
 from pathlib import Path
 import hashlib
-import math
-import random
+import json
 
 import pandas as pd
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-
 DATASET_DIR = PROJECT_ROOT / "data"
+
 SOURCE_DIRS = {
     "AI": DATASET_DIR / "ai",
     "HUMAN": DATASET_DIR / "human",
 }
-VALIDATION_FRACTION = 0.20
-SPLIT_SEED = 42
 
-OUTPUT_DIR = (
-    PROJECT_ROOT
-    / "results"
-    / "validation"
-)
+VALIDATION_DIRS = {
+    "AI": DATASET_DIR / "validation" / "ai",
+    "HUMAN": DATASET_DIR / "validation" / "human",
+}
 
-OUTPUT_FILE = (
-    OUTPUT_DIR
-    / "validation_manifest.csv"
-)
+OUTPUT_DIR = PROJECT_ROOT / "results" / "validation"
+OUTPUT_FILE = OUTPUT_DIR / "validation_manifest.csv"
+AUDIT_FILE = OUTPUT_DIR / "validation_dataset_audit.json"
 
 VIDEO_EXTENSIONS = {
-    ".mp4",
-    ".mov",
-    ".avi",
-    ".mkv",
-    ".webm",
+    ".mp4", ".mov", ".avi", ".mkv", ".webm"
 }
 
 
 def sha256_file(path):
     digest = hashlib.sha256()
 
-    with open(path, "rb") as file:
+    with path.open("rb") as file:
         for chunk in iter(
-            lambda: file.read(1024 * 1024),
-            b"",
+            lambda: file.read(1024 * 1024), b""
         ):
             digest.update(chunk)
 
     return digest.hexdigest()
 
 
-def discover_source_videos():
-    videos = {}
-
-    for label, directory in SOURCE_DIRS.items():
-        if not directory.is_dir():
-            raise FileNotFoundError(
-                f"Dataset directory not found: {directory}"
-            )
-
-        videos[label] = sorted(
-            path
-            for path in directory.rglob("*")
-            if path.is_file()
-            and path.suffix.lower() in VIDEO_EXTENSIONS
+def discover_videos(directory):
+    if not directory.is_dir():
+        raise FileNotFoundError(
+            f"Dataset directory not found: {directory}"
         )
 
-        if len(videos[label]) < 2:
+    return sorted(
+        path
+        for path in directory.rglob("*")
+        if path.is_file()
+        and path.suffix.lower() in VIDEO_EXTENSIONS
+    )
+
+
+def build_original_hash_index():
+    original_hashes = {}
+
+    for label, directory in SOURCE_DIRS.items():
+        videos = discover_videos(directory)
+
+        if not videos:
             raise RuntimeError(
-                f"At least two {label} videos are required to create "
-                f"a holdout while leaving data in the source split: "
-                f"{directory}"
+                f"No original {label} videos found in {directory}"
             )
 
-    return videos
+        for path in videos:
+            digest = sha256_file(path)
+
+            if digest in original_hashes:
+                raise RuntimeError(
+                    "Duplicate content already exists in the "
+                    "original dataset:\n"
+                    f"{path}\n"
+                    f"{original_hashes[digest]}"
+                )
+
+            original_hashes[digest] = path
+
+    return original_hashes
 
 
 def main():
     print("=" * 72)
-    print("PHASE 4 - TASK 5.3: VALIDATION DATASET PREPARATION")
+    print("TASK 5.5: INDEPENDENT VALIDATION DATASET PREPARATION")
     print("=" * 72)
 
-    videos_by_label = discover_source_videos()
-    rng = random.Random(SPLIT_SEED)
+    original_hashes = build_original_hash_index()
+
     records = []
-    hashes = {}
+    validation_hashes = {}
+    excluded_duplicates = []
 
-    for label, paths in videos_by_label.items():
-        hashed_videos = []
+    for label, directory in VALIDATION_DIRS.items():
+        videos = discover_videos(directory)
 
-        for path in paths:
-            digest = sha256_file(path)
-
-            if digest in hashes:
-                raise RuntimeError(
-                    "Duplicate video content found in the source dataset: "
-                    f"{path.relative_to(PROJECT_ROOT)} and "
-                    f"{hashes[digest].relative_to(PROJECT_ROOT)}"
-                )
-
-            hashes[digest] = path
-            hashed_videos.append((path, digest))
-
-        holdout_count = max(
-            1,
-            math.ceil(len(hashed_videos) * VALIDATION_FRACTION),
-        )
-        if holdout_count >= len(hashed_videos):
+        if not videos:
             raise RuntimeError(
-                f"Cannot reserve {holdout_count} {label} videos from "
-                f"{len(hashed_videos)} source videos."
+                f"No validation {label} videos found in {directory}"
             )
 
-        holdout = set(rng.sample(hashed_videos, holdout_count))
+        print(f"{label} validation videos: {len(videos)}")
 
-        for path, digest in hashed_videos:
-            if (path, digest) not in holdout:
+        for path in videos:
+            digest = sha256_file(path)
+            video_id = (
+                "validation/"
+                + path.relative_to(
+                    DATASET_DIR / "validation"
+                ).as_posix()
+            )
+
+            if digest in original_hashes:
+                duplicate_of = original_hashes[digest]
+                reason = "matches_original_dataset"
+
+            elif digest in validation_hashes:
+                duplicate_of = validation_hashes[digest]
+                reason = "duplicates_validation_video"
+            else:
+                duplicate_of = None
+                reason = None
+
+            if duplicate_of is not None:
+                excluded_duplicates.append({
+                    "video_id": video_id,
+                    "video_path": str(path.resolve()),
+                    "duplicate_of": str(duplicate_of.resolve()),
+                    "reason": reason,
+                })
+                print(
+                    f"[EXCLUDED] {path} is an exact duplicate of "
+                    f"{duplicate_of}"
+                )
                 continue
 
+            validation_hashes[digest] = path
+
             records.append({
-                "video_id": path.relative_to(DATASET_DIR).as_posix(),
-                "video_path": str(path),
+                "video_id": video_id,
+                "video_path": str(path.resolve()),
                 "true_label": label,
                 "sha256": digest,
+                "file_size_bytes": path.stat().st_size,
                 "status": "READY",
-                "split": "stratified_holdout",
-                "split_seed": SPLIT_SEED,
+                "split": "independent_validation",
             })
 
     manifest = pd.DataFrame(records)
@@ -133,33 +151,69 @@ def main():
     ai_count = int(
         (manifest["true_label"] == "AI").sum()
     )
-
     human_count = int(
         (manifest["true_label"] == "HUMAN").sum()
     )
 
+    if ai_count == 0 or human_count == 0:
+        raise RuntimeError(
+            "Both AI and HUMAN validation classes are required."
+        )
+
+    if manifest["video_id"].duplicated().any():
+        raise RuntimeError(
+            "Duplicate video IDs found in validation manifest."
+        )
+
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     manifest.to_csv(OUTPUT_FILE, index=False)
 
-    print(f"\nValidation videos: {len(manifest)}")
+    duplicate_check_status = (
+        "PASSED_WITH_DUPLICATES_EXCLUDED"
+        if excluded_duplicates
+        else "PASSED"
+    )
+    audit = {
+        "dataset_type": "independent_validation",
+        "validation_videos": len(manifest),
+        "ai_videos": ai_count,
+        "human_videos": human_count,
+        "original_videos_checked": len(original_hashes),
+        "exact_duplicate_check": duplicate_check_status,
+        "validation_internal_duplicate_check": "PASSED",
+        "excluded_duplicate_videos": len(excluded_duplicates),
+        "excluded_duplicates": excluded_duplicates,
+        "sha256_scope": (
+            "Byte-identical files only; re-encoded or "
+            "visually similar duplicates require additional checks."
+        ),
+        "manifest": str(OUTPUT_FILE.relative_to(PROJECT_ROOT)),
+    }
+
+    with AUDIT_FILE.open("w", encoding="utf-8") as file:
+        json.dump(audit, file, indent=4)
+
+    print("\nVALIDATION DATASET SUMMARY")
+    print(f"Total videos: {len(manifest)}")
     print(f"AI videos: {ai_count}")
-    print(f"Human videos: {human_count}")
-    print(f"Holdout fraction per class: {VALIDATION_FRACTION:.0%}")
-    print(f"Random seed: {SPLIT_SEED}")
+    print(f"HUMAN videos: {human_count}")
+    print(
+        f"Original dataset videos checked: "
+        f"{len(original_hashes)}"
+    )
+    print(f"Exact duplicate check: {duplicate_check_status}")
+    print("Internal duplicate check: PASSED")
+    print(
+        f"Duplicate validation videos excluded: "
+        f"{len(excluded_duplicates)}"
+    )
 
     print(f"\nManifest: {OUTPUT_FILE}")
+    print(f"Audit: {AUDIT_FILE}")
 
-    if ai_count == 0 or human_count == 0:
-        print(
-            "\n[WARNING] Both classes are required "
-            "for meaningful binary classification evaluation."
-        )
-    else:
-        print(
-            "\n[PASS] Stratified holdout manifest generated. "
-            "The holdout comes from the existing evaluation dataset "
-            "and is not independent validation data."
-        )
+    print(
+        "\n[PASS] Independent validation manifest generated."
+    )
 
 
 if __name__ == "__main__":
