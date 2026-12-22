@@ -166,6 +166,11 @@ should be compared as separate operating points rather than as a controlled
 model-only experiment.
 
 ### Execution Strategy for V1 Baseline
-- Begin implementation using PyTorch and `transformers` on the primary model (`Oxidane/tmr-ai-text-detector`) to validate tokenization, text cleaning, logit processing, and schema formatting.
-- Transition inference to lightweight ONNX Runtime once PyTorch baseline validation and unit tests pass.
-- Run the three detectors sequentially in the agent to limit peak memory use.
+- Use `transformers` and PyTorch for TMR and Gradient inference.
+- Use ONNX Runtime for the multilingual model's `fp32` ONNX checkpoint.
+- Normalize both two-logit softmax outputs and the Gradient model's single-logit
+  sigmoid output through the shared `TextAIDetector` implementation.
+- Validate and clean text, tokenize it, and process long inputs with overlapping
+  token chunks before averaging chunk scores.
+- Run the three detectors sequentially and release each detector from memory
+  before loading the next one to limit peak RAM usage.

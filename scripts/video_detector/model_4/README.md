@@ -33,27 +33,49 @@ See `vendor/aegis/UPSTREAM_SOURCE.md` for source attribution.
 
 ## Checkpoint
 
-The recommended checkpoint is:
+The implemented loader expects the official Phase 2 checkpoint:
 
 `checkpoint_best.pt`
 
-It belongs to Phase 2, Epoch 7.
+The checkpoint belongs to Phase 2, Epoch 7. Download and validate it with:
 
-The checkpoint will be downloaded and configured in a later implementation task.
+```bash
+python scripts/video_detector/model_4/download_checkpoint.py
+```
+
+The script downloads the checkpoint from
+`MusapYildiz/aegis-video-detector`, stores it at
+`scripts/video_detector/model_4/checkpoints/checkpoint_best.pt`, and
+validates the file and `model_state` structure.
 
 ## Implementation Policy
 
 - Preserve Models 1, 2, and 3.
 - Keep the original AEGIS implementation isolated under `vendor/aegis/`.
-- Implement project-specific compatibility changes separately.
+- Keep project-specific compatibility and loading logic outside the vendored
+  upstream modules.
 - Use deterministic video preprocessing during evaluation.
 - Do not tune thresholds on the final evaluation set.
 
 ## Current Status
 
-Source setup is in progress.
+Model 4 is implemented as a standalone experimental video detector.
 
-Dependency verification, DINOv2 loading, checkpoint loading, inference integration, and evaluation will be implemented in subsequent tasks.
+- `download_checkpoint.py` downloads and validates the official checkpoint.
+- `inference_utils.py` loads the checkpoint with strict state-dictionary
+  matching, resolves CPU/CUDA execution, performs deterministic 16-frame
+  preprocessing, and extracts the main AI probability plus branch diagnostics.
+- `test_model_initialization.py` validates checkpoint loading and model
+  initialization.
+- `test_single_video.py` runs inference for one video.
+- `run_independent_validation.py` runs all four video candidates over the
+  validation manifest.
+- `evaluate_independent_validation.py`, `compare_models.py`, and
+  `finalize_model_selection.py` calculate metrics and produce the final
+  model-selection report.
+
+The Model 4 implementation is not connected to the main multimodal agent.
+The main agent continues to reject video extensions.
 
 ## Validation Holdout
 
@@ -64,3 +86,7 @@ evaluation videos, this holdout is not an independent unseen validation set.
 If `results/validation/validation_predictions.csv` is absent, the ensemble
 evaluation filters the existing normalized predictions to this manifest and
 reports that those predictions are reused rather than independently evaluated.
+
+The independent validation workflow uses the separate validation dataset
+under `data/validation/`, removes byte-identical duplicates, and writes
+predictions and metrics to `results/validation/`.

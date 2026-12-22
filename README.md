@@ -47,10 +47,13 @@ currently load an image or run either image model itself.
 
 ## Tech Stack
 * **Core Language & ML Frameworks:** Python, PyTorch, Transformers
-* **AI & Agent Workflows:** Hugging Face, LangGraph
-* **Backend & Interface:** FastAPI, Gradio
+* **Model Sources & Runtime:** Hugging Face, ONNX Runtime
+* **Data & Evaluation:** Pandas, scikit-learn, KaggleHub
 * **Testing & Quality:** Pytest
 * **Version Control & Compute:** GitHub Codespaces, Google Colab
+
+FastAPI, Gradio, and LangGraph are not currently implemented in this
+repository and remain future integration options.
 
 ## Architecture & Model Decisions
 
@@ -217,8 +220,10 @@ system Python does not contain the required dependencies:
 source .venv/bin/activate
 ```
 
-Detailed evaluation outputs are written to `results/`, including
-`extended_gradient_results.csv` and `three_models_comparison.csv`.
+Detailed evaluation outputs are written to `results/`. Current video
+comparison artifacts are under `results/model_comparison/`, and the final
+experimental video selection report is under
+`results/validation/final_model_selection/`.
 
 ### Development Approach
 Learn $\rightarrow$ Experiment $\rightarrow$ Implement $\rightarrow$ Evaluate $\rightarrow$ Integrate $\rightarrow$ Deploy
