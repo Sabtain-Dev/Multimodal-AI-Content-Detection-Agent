@@ -1,0 +1,26 @@
+{
+  "videos_analyzed": 39,
+  "total_model_errors": 70,
+  "errors_by_model": {
+    "Model 1 - VideoMAE": 18,
+    "Model 2 - CommunityForensics": 18,
+    "Model 3 - VideoMAE-K400 + V-PVP": 14,
+    "Model 4 - AEGIS": 20
+  },
+  "unanimously_wrong_videos": [
+    "validation/ai/2.mp4"
+  ],
+  "unanimously_correct_videos": [
+    "validation/human/10.mp4",
+    "validation/human/19.mp4",
+    "validation/human/3.mp4",
+    "validation/human/8.mp4"
+  ],
+  "videos_with_errors_by_number_of_models": {
+    "0": 4,
+    "1": 12,
+    "2": 12,
+    "3": 10,
+    "4": 1
+  }
+}

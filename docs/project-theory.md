@@ -16,15 +16,16 @@ The current implementation uses pretrained detectors for text, image, and
 audio, with a file-based orchestration layer that routes supported inputs to
 the corresponding detection logic. The image route currently combines
 caller-supplied model scores; image-model inference is not yet integrated into
-the multimodal agent. Video detection and the full web/API reporting flow are
-future work.
+the multimodal agent. Video detection exists as a separate experimental
+research module, but it is not integrated into the multimodal agent. The full
+web/API reporting flow remains future work.
 
 ## Modalities
 
 - **Text:** Three-model detector ensemble with majority voting
 - **Image:** Two-model decision ensemble; score inference is supplied externally
 - **Audio:** Two-model detector with a primary-decision policy
-- **Video:** Planned; not currently supported
+- **Video:** Standalone experimental evaluation; not supported by the main agent
 
 ## Model Strategy
 

@@ -1,34 +1,59 @@
 # Multimodal AI Content Detection Agent
 
-**Status:** Text, image, and audio detector logic plus file-based multimodal routing are implemented; video detection is planned.
+**Status:** Text, image, and audio detection are implemented in the
+main multimodal agent. Video detection has been evaluated as a
+standalone experimental module and is not integrated into the main agent.
 
 ## Description
-A multimodal system designed to detect potentially AI-generated text, images, and audio using open-source pretrained models, with video detection planned.
+
+A multimodal AI-content detection project designed to identify
+potentially AI-generated text, images, audio, and video.
+
+The main file-based agent currently supports text, image, and audio.
+Video detection is maintained separately as an experimental research
+module, with independent evaluation and model-selection results.
+
+Video files are not currently accepted by the main multimodal agent.
 
 ## Project Objective
-Develop a resource-efficient AI detection system leveraging pretrained models without fine-tuning in Version 1.
+Develop a resource-efficient AI-content detection system using
+existing pretrained and fine-tuned model checkpoints, without
+performing additional model fine-tuning in Version 1.
 
 ## Modalities Progress
-* 🟢 **Text:** Three-model detector and majority-vote agent implemented
-* 🟢 **Image:** Dual-model ensemble decision logic implemented; the multimodal agent currently accepts model scores rather than running image-model inference itself
-* 🟢 **Audio:** Two-model detector, primary-decision ensemble, CLI pipeline, tests, and evaluation tooling implemented
-* ⚪ **Video:** Planned
+
+* 🟢 **Text:** Three-model detector and majority-vote agent implemented.
+* 🟢 **Image:** Dual-model ensemble decision logic implemented.
+* 🟢 **Audio:** Two-model detector, primary-decision ensemble, CLI pipeline,
+  tests, and evaluation tooling implemented.
+* 🟡 **Video:** Standalone experimental evaluation completed. Model 3
+  (VideoMAE-K400 + V-PVP) is retained as the primary research candidate.
+  Video routing is not enabled in the main multimodal agent.
 
 ## Current Multimodal Agent
 
-The file-based agent routes `.txt`, `.md`, and `.csv` files to text detection;
-`.jpg`, `.jpeg`, `.png`, and `.webp` files to image decision logic; and `.wav`,
-`.mp3`, `.ogg`, `.m4a`, and `.flac` files to audio detection. Video files are
-not supported yet. Text and audio routes call their detector pipelines. The
-image route combines two supplied model scores; it does not currently load an
-image or run either image model itself.
+The main file-based agent supports:
+
+- Text: `.txt`, `.md`, `.csv`
+- Image: `.jpg`, `.jpeg`, `.png`, `.webp`
+- Audio: `.wav`, `.mp3`, `.ogg`, `.m4a`, `.flac`
+
+Video extensions such as `.mp4` are intentionally unsupported by the
+main agent. The standalone video evaluation scripts are separate from
+the main routing and inference pipeline.
+
+The image route combines two supplied model scores; it does not
+currently load an image or run either image model itself.
 
 ## Tech Stack
 * **Core Language & ML Frameworks:** Python, PyTorch, Transformers
-* **AI & Agent Workflows:** Hugging Face, LangGraph
-* **Backend & Interface:** FastAPI, Gradio
+* **Model Sources & Runtime:** Hugging Face, ONNX Runtime
+* **Data & Evaluation:** Pandas, scikit-learn, KaggleHub
 * **Testing & Quality:** Pytest
 * **Version Control & Compute:** GitHub Codespaces, Google Colab
+
+FastAPI, Gradio, and LangGraph are not currently implemented in this
+repository and remain future integration options.
 
 ## Architecture & Model Decisions
 
@@ -49,6 +74,54 @@ image or run either image model itself.
 * **Primary Model:** `Mahmoud59/wav2vec2-fake-audio-detector` (`LABEL_0` → `AI`; `LABEL_1` → `HUMAN`), using a `0.90` AI-score threshold.
 * **Ensemble Policy:** Model 1 contributes telemetry and agreement information; Model 2 determines the final label using the threshold.
 * **Pipeline Flow:** `Audio File(s)` $\rightarrow$ `Model 1 Inference` $\rightarrow$ `Model 2 Inference` $\rightarrow$ `Model 2 Threshold Decision` $\rightarrow$ `Confidence + Agreement Telemetry` $\rightarrow$ `Structured Result`.
+
+### Video Detection Architecture (Experimental)
+
+Video detection is maintained as a standalone experimental module.
+It is not connected to `MultimodalAgent` or `modality_router.py`.
+
+Four pretrained video-detection approaches were evaluated:
+
+1. VideoMAE deepfake detector.
+2. CommunityForensics ViT detector.
+3. VideoMAE-K400 + V-PVP.
+4. AEGIS video detector.
+
+An independent validation set containing 39 unique videos was used:
+19 AI-generated videos and 20 human-recorded videos. One byte-identical
+duplicate was excluded before evaluation. This check does not establish
+that the remaining videos are independent of the models' training data.
+
+Model 3 was retained as the primary experimental candidate because
+it achieved the strongest valid independent results among the
+evaluated models:
+
+- Accuracy: 64.10%
+- Balanced accuracy: 63.82%
+- AI precision: 66.67%
+- AI recall: 52.63%
+- F1 score: 58.82%
+- Matthews correlation coefficient: 0.2839
+
+No secondary model or ensemble is retained.
+
+Model 1 is excluded from the final selection because its checkpoint
+has unresolved compatibility issues with the installed Transformers
+implementation. Its results should not be treated as a fully verified
+comparison until compatibility is established and the model is
+re-evaluated. Model 2 has inadequate AI recall, and Model 4 demonstrated
+weak independent generalization.
+
+These results are preliminary and do not establish production
+reliability. The validation dataset is small, and dataset provenance
+and potential training-data overlap still require verification.
+
+See `results/validation/final_model_selection/FINAL_MODEL_DECISION.md`
+for the detailed model-selection report.
+
+**Important:** Retaining Model 3 as a research candidate does not mean
+that it is integrated into the main application or ready for
+production deployment.
 
 ### Latest Evaluation
 
@@ -77,42 +150,27 @@ local evaluation data is present. If it is absent, the shared dataset resolver
 can download the corresponding Kaggle dataset and place its files under that
 local data path.
 
-## Repository Structure
+## Relevant Repository Structure
 
 ```text
 multimodal-ai-content-detection-agent/
 │
-├── docs/
-├── scripts/
 ├── src/
 │   └── detectors/
 │       ├── audio/
-│       │   ├── __init__.py
-│       │   ├── audio_detectors.py
-│       │   ├── ensemble.py
-│       │   └── label_normalization.py
 │       ├── image/
-│       │   ├── __init__.py
-│       │   ├── ensemble.py
-│       │   ├── image_detectors.py
-│       │   └── label_normalization.py
-│       └── text/
-│           ├── __init__.py
-│           ├── detector.py
-│           ├── preprocessing.py
-│           └── schemas.py
+│       ├── text/
+│       └── video/
 │
-├── tests/
-│   ├── test_audio_detector_package.py
-│   ├── test_audio_label_normalization.py
-│   ├── test_image_detector_package.py
-│   └── test_text_detector.py
+├── scripts/
+│   └── video_detector/
+│       ├── model_1/
+│       ├── model_3/
+│       └── model_4/
 │
-├── .gitignore
-├── pytest.ini
-├── README.md
-├── requirements.txt
 └── results/
+    └── validation/
+        └── final_model_selection/
 ```
 
 See [docs/architecture.md](docs/architecture.md) for the current routing
@@ -162,8 +220,10 @@ system Python does not contain the required dependencies:
 source .venv/bin/activate
 ```
 
-Detailed evaluation outputs are written to `results/`, including
-`extended_gradient_results.csv` and `three_models_comparison.csv`.
+Detailed evaluation outputs are written to `results/`. Current video
+comparison artifacts are under `results/model_comparison/`, and the final
+experimental video selection report is under
+`results/validation/final_model_selection/`.
 
 ### Development Approach
 Learn $\rightarrow$ Experiment $\rightarrow$ Implement $\rightarrow$ Evaluate $\rightarrow$ Integrate $\rightarrow$ Deploy

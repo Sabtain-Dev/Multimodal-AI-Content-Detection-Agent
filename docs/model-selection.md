@@ -32,7 +32,7 @@ For every candidate model, we will evaluate:
 | `haywoodsloan/ai-image-detector-deploy` | Image | AI Detection | Vision model, deployment optimized | Check model card | Production image split | Primary decision model; threshold `0.50` |
 | `Sayantan090/audio-fake-detector` | Audio | AI-generated speech detection | Wav2Vec2 audio classifier | Check model card | Check model card | Supporting model; `FAKE` → AI, `REAL` → HUMAN |
 | `Mahmoud59/wav2vec2-fake-audio-detector` | Audio | AI-generated speech detection | Wav2Vec2 audio classifier | Check model card | Check model card | Primary decision model; `LABEL_0` → AI, `LABEL_1` → HUMAN; threshold `0.90` |
-| TBD | Video | AI Detection | TBD | TBD | TBD | TBD |
+| `MCG-NJU/videomae-base-finetuned-kinetics` + V-PVP head | Video | AI-generated video detection | VideoMAE-B/16 + ~0.5M V-PVP head | Check model card | Kinetics-400 backbone; AIGVDBench-trained head | Experimental primary candidate; 39-video independent validation accuracy `64.10%` |
 
 ## Current Text Selection
 
@@ -85,3 +85,31 @@ it offers the direct deployment-oriented classification signal, while Model 1 is
 used as a supporting validator. This policy is intentionally simple and
 lightweight for V1: it keeps the output to a binary `AI` or `HUMAN` label while
 still capturing disagreement cases in the telemetry and capped confidence score.
+
+## Current Video Selection
+
+The video detector remains a standalone experimental module. It is not
+connected to `MultimodalAgent` or the main modality router.
+
+Four pretrained approaches were evaluated:
+
+- Model 1: VideoMAE deepfake detector
+- Model 2: CommunityForensics ViT detector
+- Model 3: VideoMAE-K400 + V-PVP
+- Model 4: AEGIS
+
+Model 3 is retained as the primary candidate because it achieved the strongest
+valid independent result among the four approaches:
+
+- Accuracy: `64.10%`
+- Balanced accuracy: `63.82%`
+- AI precision: `66.67%`
+- AI recall: `52.63%`
+- F1: `58.82%`
+- MCC: `0.2839`
+
+The independent set contained 39 unique videos after excluding one byte-identical
+duplicate. The result is moderate and does not establish production reliability.
+Model 1 remains excluded because of checkpoint compatibility issues, Model 2
+has inadequate AI recall, and Model 4 has weak independent generalization.
+No secondary model or ensemble is retained.

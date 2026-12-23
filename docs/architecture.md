@@ -4,108 +4,49 @@
 
 ## Implemented Scope
 
-The current implementation includes a file-based multimodal agent that routes
-text, image, and audio inputs to modality-specific logic. It does not yet
-include the web interface, FastAPI integration, evidence aggregator, final
-report flow, or video detection shown in the target architecture diagrams
-below; those remain planned system architecture.
+The current file-based multimodal agent supports text, image, and
+audio inputs.
 
-Supported file extensions are `.txt`, `.md`, and `.csv` for text; `.jpg`,
-`.jpeg`, `.png`, and `.webp` for images; and `.wav`, `.mp3`, `.ogg`, `.m4a`,
-and `.flac` for audio. Video is not currently supported.
+Supported extensions:
 
-The text route runs the three-model detector ensemble, and the audio route
-runs the two-model primary-decision ensemble. The image route applies the
-two-model decision policy to scores supplied by the caller; image loading and
-model inference are not yet wired into the multimodal agent.
+- Text: `.txt`, `.md`, `.csv`
+- Image: `.jpg`, `.jpeg`, `.png`, `.webp`
+- Audio: `.wav`, `.mp3`, `.ogg`, `.m4a`, `.flac`
 
-## High-Level Architecture
+Video detection is maintained separately as an experimental research
+module. Video files are not accepted by the main modality router.
 
-```mermaid
-flowchart TD
+The text route runs the three-model detector ensemble. The audio
+route runs the two-model primary-decision ensemble. The image route
+applies its two-model decision policy to scores supplied by the caller;
+image loading and model inference are not wired into the multimodal
+agent.
 
-    U["User"] --> UI["Web Interface"]
-    UI --> API["FastAPI Backend"]
-    API --> DA["Detection Agent"]
-    DA --> IR["Input Router"]
+The standalone video evaluation scripts compare four pretrained
+approaches. Model 3 (VideoMAE-K400 + V-PVP) is retained as the
+primary experimental candidate based on independent validation.
+It is not integrated into the main agent.
 
-    IR --> TD["Text Detector"]
-    IR --> ID["Image Detector"]
-    IR --> AD["Audio Detector"]
-    IR --> VD["Video Detector"]
-
-    TD --> EA["Evidence Aggregator"]
-    ID --> EA
-    AD --> EA
-    VD --> EA
-
-    EA --> FR["Final Report"]
-
-    style U fill:#e3f2fd,stroke:#1976d2,color:#111827,stroke-width:2px
-    style UI fill:#e8f5e9,stroke:#2e7d32,color:#111827,stroke-width:2px
-    style API fill:#fff3e0,stroke:#ef6c00,color:#111827,stroke-width:2px
-    style DA fill:#f3e5f5,stroke:#7b1fa2,color:#111827,stroke-width:2px
-    style IR fill:#fce4ec,stroke:#c2185b,color:#111827,stroke-width:2px
-    style EA fill:#e0f7fa,stroke:#00838f,color:#111827,stroke-width:2px
-    style FR fill:#fff8e1,stroke:#f9a825,color:#111827,stroke-width:3px
-```
-
----
-
-# Complete System Architecture
+## Main Agent and Experimental Video Boundary
 
 ```mermaid
-flowchart TD
+flowchart LR
+    subgraph MAIN["Main Multimodal Agent"]
+        U["User"] --> MA["Multimodal Agent"]
+        MA --> MR["Modality Router"]
+        MR --> TD["Text Detector"]
+        MR --> ID["Image Decision Logic"]
+        MR --> AD["Audio Detector"]
+        TD --> DR["Detection Result"]
+        ID --> DR
+        AD --> DR
+    end
 
-    USER["User"]
-    WEB["Web Interface"]
-    API["FastAPI Backend"]
-    AGENT["Detection Agent"]
-    ROUTER["Input Router"]
-
-    TEXT["Text Detector"]
-    IMAGE["Image Detector"]
-    AUDIO["Audio Detector"]
-    VIDEO["Video Detector"]
-
-    FRAMES["Frame Extraction"]
-    AUDIO_EXT["Audio Extraction"]
-
-    AGG["Evidence Aggregator"]
-    REPORT["Final Report"]
-
-    USER --> WEB
-    WEB --> API
-    API --> AGENT
-    AGENT --> ROUTER
-
-    ROUTER --> TEXT
-    ROUTER --> IMAGE
-    ROUTER --> AUDIO
-    ROUTER --> VIDEO
-
-    IMAGE --> IMG_ENSEMBLE["Dual-Model Image Ensemble"]
-    IMG_ENSEMBLE --> IMG_RESULT["AI / HUMAN Output"]
-
-    VIDEO --> FRAMES
-    VIDEO --> AUDIO_EXT
-
-    FRAMES --> IMAGE
-    AUDIO_EXT --> AUDIO
-
-    TEXT --> AGG
-    IMAGE --> AGG
-    AUDIO --> AGG
-
-    AGG --> REPORT
-
-    style USER fill:#e3f2fd,stroke:#1565c0,color:#111827,stroke-width:2px
-    style WEB fill:#e8f5e9,stroke:#2e7d32,color:#111827,stroke-width:2px
-    style API fill:#fff3e0,stroke:#ef6c00,color:#111827,stroke-width:2px
-    style AGENT fill:#f3e5f5,stroke:#7b1fa2,color:#111827,stroke-width:2px
-    style ROUTER fill:#fce4ec,stroke:#c2185b,color:#111827,stroke-width:2px
-    style AGG fill:#e0f7fa,stroke:#00838f,color:#111827,stroke-width:3px
-    style REPORT fill:#fff8e1,stroke:#f9a825,color:#111827,stroke-width:3px
+    subgraph VIDEO["Standalone Experimental Video Module"]
+        VR["Standalone Video Research Module"] --> FE["Four-Model Evaluation"]
+        FE --> IS["Independent Model Selection"]
+        IS --> M3["Model 3: Primary Experimental Candidate"]
+    end
 ```
 
 ---
@@ -136,6 +77,44 @@ The ensemble compares the binary labels from both models. If they agree, the sha
 
 ## Current Audio Detector Design
 
-The audio detector runs Model 1 for supporting telemetry, then Model 2 as the primary decision-maker. Model 2's AI probability is compared with a `0.90` threshold to produce the final `AI` or `HUMAN` label. The result includes each model's native and normalized label, model agreement, primary/final alignment, confidence indicator, and decision threshold. The audio branch feeds its result into the system's evidence aggregation flow. See [audio-detector.md](./audio-detector.md) for the execution graph, result schema, tests, and evaluation artifacts.
+The audio detector runs Model 1 for supporting telemetry, then Model 2 as the primary decision-maker. Model 2's AI probability is compared with a `0.90` threshold to produce the final `AI` or `HUMAN` label. The result includes each model's native and normalized label, model agreement, primary/final alignment, confidence indicator, and decision threshold. The audio branch returns its detection result through the multimodal agent's standardized output structure. See [audio-detector.md](./audio-detector.md) for the execution graph, result schema, tests, and evaluation artifacts.
+
+---
+
+## Standalone Video Research Module
+
+The video research module is separate from the main multimodal
+agent and is executed through scripts under `scripts/video_detector/`.
+
+Four pretrained models were evaluated on an original benchmark
+and an independent validation set.
+
+The independent validation set contains 39 unique videos:
+19 AI-generated and 20 human-recorded videos.
+
+Model 3 (VideoMAE-K400 + V-PVP) achieved the strongest valid
+independent result:
+
+- Accuracy: 64.10%
+- Balanced accuracy: 63.82%
+- AI recall: 52.63%
+- F1 score: 58.82%
+- MCC: 0.2839
+
+It is retained as a primary experimental candidate, not a
+production-ready detector.
+
+No secondary model or ensemble is recommended at this stage.
+
+### Integration Boundary
+
+The following files intentionally remain unchanged:
+
+- `src/agent/modality_router.py`
+- `src/agent/multimodal_agent.py`
+- `src/agent/__init__.py`
+- `tests/test_multimodal_agent.py`
+
+The main agent must continue rejecting unsupported video extensions.
 
 ---

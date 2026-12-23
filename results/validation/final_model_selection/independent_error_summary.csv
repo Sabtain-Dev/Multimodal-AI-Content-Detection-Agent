@@ -1,0 +1,5 @@
+model,total_errors,false_positives,false_negatives,checkpoint_validity
+Model 1 - VideoMAE,18,11,7,INVALID_FOR_SELECTION
+Model 2 - CommunityForensics,18,0,18,No loading incompatibility identified
+Model 3 - VideoMAE-K400 + V-PVP,14,5,9,No loading incompatibility identified
+Model 4 - AEGIS,20,10,10,No loading incompatibility identified
