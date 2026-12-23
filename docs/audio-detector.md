@@ -4,7 +4,7 @@ The audio detector is complete for the current project scope and has been manual
 
 ## System architecture and decision logic
 
-Model 1 provides supporting telemetry; Model 2 determines the final label using its AI probability and the calibrated threshold `0.90`.
+Model 1 provides a consensus check; Model 2 determines the final label using its AI probability and the calibrated threshold `0.90`.
 
 | Model | Native labels | Normalized labels | Role |
 |---|---|---|---|
@@ -13,7 +13,7 @@ Model 1 provides supporting telemetry; Model 2 determines the final label using 
 
 For Model 1, `FAKE` maps to `AI` and `REAL` maps to `HUMAN`. For Model 2, `LABEL_0` maps to `AI` and `LABEL_1` maps to `HUMAN`. Each model's `ai_score` is calculated from its normalized class: the score is used directly for `AI`, and inverted (`1.0 - score`) for `HUMAN`.
 
-The ensemble predicts with Model 1 and then Model 2. It compares Model 2's `ai_score` with `0.90`: scores at or above the threshold produce `AI`; lower scores produce `HUMAN`. Model 1 does not override that result. `models_agree` compares the models' normalized top labels, while `primary_agrees_with_final` compares Model 2's normalized top label with the final threshold-based label. The confidence indicator is derived from the final label's score.
+The ensemble predicts with Model 1 and then Model 2. It accepts `AI` only when Model 2's `ai_score` is at or above `0.90` and Model 1 also returns `AI`. Otherwise, the final label is `HUMAN`. `models_agree` compares the models' normalized top labels, while `primary_agrees_with_final` compares Model 2's normalized top label with the final label. The confidence indicator is derived from the final label's score.
 
 ## Execution graph
 
@@ -25,7 +25,7 @@ flowchart TD
     D --> E["Normalize Model 1 label and calculate AI score"]
     E --> F["Model 2 inference"]
     F --> G["Normalize Model 2 label and calculate AI score"]
-    G --> H{"Model 2 AI score >= 0.90?"}
+    G --> H{"Model 2 score >= 0.90 and Model 1 is AI?"}
     H -->|Yes| I["Final label: AI"]
     H -->|No| J["Final label: HUMAN"]
     I --> K["Calculate confidence and agreement telemetry"]

@@ -83,6 +83,7 @@ def test_multimodal_agent_image_detection(tmp_path):
 
     assert res["modality"] == "image"
     assert res["label"] in ["AI", "HUMAN"]
+    assert res["score"] == pytest.approx(0.90)
     assert "details" in res
     assert res["details"]["models_agree"] is True
 

@@ -16,11 +16,10 @@ Supported extensions:
 Video detection is maintained separately as an experimental research
 module. Video files are not accepted by the main modality router.
 
-The text route runs the three-model detector ensemble. The audio
-route runs the two-model primary-decision ensemble. The image route
-applies its two-model decision policy to scores supplied by the caller;
-image loading and model inference are not wired into the multimodal
-agent.
+The text route runs the three-model detector ensemble with an unanimous
+AI-consensus policy. The audio route runs the two-model agreement-gated
+ensemble. The image route loads both image classifiers and applies their
+two-model decision policy.
 
 The standalone video evaluation scripts compare four pretrained
 approaches. Model 3 (VideoMAE-K400 + V-PVP) is retained as the
@@ -35,7 +34,7 @@ flowchart LR
         U["User"] --> MA["Multimodal Agent"]
         MA --> MR["Modality Router"]
         MR --> TD["Text Detector"]
-        MR --> ID["Image Decision Logic"]
+        MR --> ID["Image Detector"]
         MR --> AD["Audio Detector"]
         TD --> DR["Detection Result"]
         ID --> DR
@@ -61,23 +60,28 @@ flowchart LR
 | **Intelligent**    | Detection Agent orchestrates the analysis pipeline  |
 | **Evidence-Based** | Results are supported by detector-level evidence    |
 | **Multi-Modal**    | Video combines visual and audio analysis            |
-| **Image-Ready**    | Image detection already uses a two-model ensemble   |
+| **Image Inference** | Image detection runs a two-model ensemble           |
 | **Unified Output** | All evidence is consolidated into one final report  |
 
 ---
 
 ## Current Image Detector Design
 
-The image branch uses two classifiers:
+The image branch loads and runs two classifiers:
 
 - `Ateeqq/ai-vs-human-image-detector` as the supporting model
 - `haywoodsloan/ai-image-detector-deploy` as the primary decision model
 
-The ensemble compares the binary labels from both models. If they agree, the shared label is kept. If they disagree, the model-2 decision wins and the confidence indicator is capped at `Moderate`. The result is returned in a normalized payload with the modality, label, score, and model-level telemetry. Currently, the multimodal agent receives the two model scores from its caller instead of running image-model inference.
+The ensemble compares the binary labels from both models. If they agree, the shared label is kept. If they disagree, the model-2 decision wins and the confidence indicator is capped at `Moderate`. The result is returned in a normalized payload with the modality, label, score, and model-level telemetry. The multimodal agent runs both models by default; caller-provided scores remain supported for compatibility.
 
 ## Current Audio Detector Design
 
-The audio detector runs Model 1 for supporting telemetry, then Model 2 as the primary decision-maker. Model 2's AI probability is compared with a `0.90` threshold to produce the final `AI` or `HUMAN` label. The result includes each model's native and normalized label, model agreement, primary/final alignment, confidence indicator, and decision threshold. The audio branch returns its detection result through the multimodal agent's standardized output structure. See [audio-detector.md](./audio-detector.md) for the execution graph, result schema, tests, and evaluation artifacts.
+The audio detector runs Model 1 and Model 2. An AI label requires Model 2's AI probability to meet the `0.90` threshold and Model 1 to agree. Otherwise, the final label is `HUMAN`. The result includes each model's native and normalized label, model agreement, primary/final alignment, confidence indicator, and decision threshold. The audio branch returns its detection result through the multimodal agent's standardized output structure. See [audio-detector.md](./audio-detector.md) for the execution graph, result schema, tests, and evaluation artifacts.
+
+For complete non-video detector structure and dataflow, see
+[Detector Architecture and Dataflow](./detector-architecture.md). For
+repeatable manual tests, see
+[Detector Manual Testing](./detector-manual-testing.md).
 
 ---
 

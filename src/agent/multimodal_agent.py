@@ -66,13 +66,10 @@ class MultimodalAgent:
             }
 
         elif modality == "image":
-            m1 = image_m1_score if image_m1_score is not None else 0.5
-            m2 = image_m2_score if image_m2_score is not None else 0.5
-
             raw_result = self.image_detector.predict(
                 image_path=str(path),
-                m1_score=m1,
-                m2_score=m2,
+                m1_score=image_m1_score,
+                m2_score=image_m2_score,
             )
 
             raw_label = raw_result.get("label", "HUMAN")
@@ -81,7 +78,7 @@ class MultimodalAgent:
             return {
                 "modality": "image",
                 "label": normalized_label,
-                "score": float(raw_result.get("score", 0.0)),
+                "score": float(raw_result.get("model_score", 0.0)),
                 "confidence_indicator": raw_result.get("confidence_indicator", "Moderate"),
                 "details": {
                     "models_agree": raw_result.get("models_agree", False),

@@ -25,9 +25,15 @@ class PrimaryDecisionAudioEnsemble:
         res_m1 = self.model_1.predict(audio_path)
         res_m2 = self.model_2.predict(audio_path)
 
-        # Primary decision based on Model 2 threshold
+        # Require Model 1 agreement before accepting a Model 2 AI decision.
         m2_ai_score = res_m2["ai_score"]
-        if m2_ai_score >= self.primary_threshold:
+        model_1_agrees_with_ai = (
+            res_m1["normalized_label"] == "AI"
+        )
+        if (
+            m2_ai_score >= self.primary_threshold
+            and model_1_agrees_with_ai
+        ):
             final_label = "AI"
             final_score = m2_ai_score
         else:

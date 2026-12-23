@@ -62,6 +62,42 @@ def test_primary_decision_ensemble_uses_model_2_threshold(monkeypatch):
     assert result["primary_agrees_with_final"] is False
 
 
+def test_primary_decision_ensemble_requires_model_1_agreement(monkeypatch):
+    model_results = iter(
+        [
+            {
+                "name": audio_ensemble.MODEL_1_NAME,
+                "raw_label": "REAL",
+                "normalized_label": "HUMAN",
+                "score": 0.95,
+                "ai_score": 0.05,
+            },
+            {
+                "name": audio_ensemble.MODEL_2_NAME,
+                "raw_label": "LABEL_0",
+                "normalized_label": "AI",
+                "score": 0.95,
+                "ai_score": 0.95,
+            },
+        ]
+    )
+
+    class StubAudioDetectorModel:
+        def __init__(self, model_name, device=None):
+            self.model_name = model_name
+
+        def predict(self, audio_path):
+            return next(model_results)
+
+    monkeypatch.setattr(audio_ensemble, "AudioDetectorModel", StubAudioDetectorModel)
+    result = PrimaryDecisionAudioEnsemble().predict("sample.wav")
+
+    assert result["label"] == "HUMAN"
+    assert result["model_score"] == pytest.approx(0.05)
+    assert result["models_agree"] is False
+    assert result["primary_agrees_with_final"] is False
+
+
 @pytest.mark.parametrize(
     ("native_label", "expected_label", "expected_ai_score"),
     [

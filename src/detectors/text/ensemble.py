@@ -69,9 +69,9 @@ class TextDetectorEnsemble:
         ai_votes = predictions.count("likely_ai_generated")
         human_votes = predictions.count("likely_human")
 
-        if ai_votes >= 2:
+        if ai_votes == 3:
             final_prediction = "likely_ai_generated"
-            agreement_strength = "Strong" if ai_votes == 3 else "Moderate"
+            agreement_strength = "Strong"
         else:
             final_prediction = "likely_human"
             agreement_strength = "Strong" if human_votes == 3 else "Moderate"
