@@ -17,6 +17,31 @@ connection or an existing Hugging Face cache is required. Deterministic
 unit tests can run without model downloads; model-backed tests require the
 weights or cache.
 
+## Actual Test Execution Summary
+
+The following execution results were observed on 2026-12-24:
+
+- **Python:** 3.12.13
+- **Tested branch:** `feature/video-detector`
+- **Commit:** `6d07f52`
+- **Detector test suite:** 31 passed, 1 warning in 66.92 seconds
+- **Text main-agent integration:** passed
+- **Audio main-agent integration:** passed
+
+The detector test suite command was:
+
+```bash
+python -m pytest tests/test_text_detector.py \
+  tests/test_image_detector_package.py \
+  tests/test_audio_label_normalization.py \
+  tests/test_audio_detector_package.py \
+  tests/test_multimodal_agent.py -q
+```
+
+The text integration check returned `HUMAN`, score `0.659`, and 2/3 AI votes.
+The audio integration check for `AI.mp3` returned `AI`, score `0.9991`, and
+both models agreed.
+
 ## Automated Unit Tests
 
 Run deterministic non-video unit tests without model downloads:
@@ -86,9 +111,17 @@ PY
 
 Expected behavior:
 
-- The final prediction is `likely_human` when fewer than three models vote AI.
+- The final prediction is `likely_ai_generated` only when all three models
+  vote AI.
 - The vote count totals three.
 - `agreement_strength` is `Strong` for 3/3 agreement and `Moderate` for 2/3.
+
+| AI votes | Final result |
+| --- | --- |
+| 3/3 | AI |
+| 2/3 | HUMAN |
+| 1/3 | HUMAN |
+| 0/3 | HUMAN |
 
 ### Run a Clear AI Sample
 
@@ -150,7 +183,11 @@ Expected behavior:
 - `models_agree` reports whether the binary labels agree.
 - `model_score` is the final confidence score.
 
-### Test the Threshold and Fallback Policy
+### Image Ensemble Policy Test — Precomputed Scores
+
+This test exercises the image ensemble decision policy with supplied scores.
+It does not load an image, decode image data, or run model inference.
+The separate real-image test above is the inference smoke test.
 
 ```bash
 python - <<'PY'
@@ -183,6 +220,14 @@ Expected behavior:
 - The final label follows Model 2.
 - `models_agree` is `false`.
 - `confidence_indicator` is `Moderate`.
+
+Observed disagreement result:
+
+- Model 1: `HUMAN` at score `0.80`
+- Model 2: `AI` at score `0.80`
+- Final label: `AI`
+- `models_agree`: `false`
+- `confidence_indicator`: `Moderate`
 
 ### Verify Missing-File Rejection
 
@@ -255,9 +300,18 @@ Expected behavior:
 - `primary_agrees_with_final` distinguishes threshold behavior from the final
   consensus policy.
 
+Observed disagreement result for `Human.ogg`:
+
+- Model 1: `HUMAN` with score `0.9774` and AI score `0.0226`
+- Model 2: `AI` with score `0.9533` and AI score `0.9533`
+- Final label: `HUMAN`
+- `models_agree`: `false`
+- `primary_agrees_with_final`: `false`
+- `confidence_indicator`: `High`
+
 ## Main Agent Manual Test
 
-The main agent can verify the common output shape for text and image.
+The main agent can verify the common output shape for text, image, and audio.
 
 ```bash
 python - <<'PY'
@@ -282,6 +336,33 @@ Expected behavior:
 - The result contains `modality`, `label`, `score`,
   `confidence_indicator`, `details`, and `file_name`.
 - The image score is the model ensemble score, not a hard-coded zero.
+
+### Observed Main-Agent Integration Results
+
+The following checks exercised text and audio through `MultimodalAgent.detect`
+and verified the common output structure:
+
+| Modality | Input | Observed result |
+| --- | --- | --- |
+| Text | Temporary `sample.txt` | `HUMAN`, score `0.659`, 2/3 AI votes |
+| Audio | `scripts/audio_detector/dev/samples/AI.mp3` | `AI`, score `0.9991`, models agree |
+
+Both checks asserted that `modality` was correct, `label` was `AI` or
+`HUMAN`, and `score` was between 0.0 and 1.0.
+
+## Known Warnings and Limitations
+
+- The first model-backed run can download weights and requires internet access
+  or an existing Hugging Face cache.
+- The observed test run emitted one `torch.jit.script` deprecation
+  `FutureWarning`.
+- Model-backed runs may emit an unauthenticated Hugging Face Hub warning.
+- ONNX Runtime may emit a PCI bus discovery warning in virtualized
+  environments.
+- The precomputed image policy test validates threshold and disagreement
+  policy only; it does not validate image decoding or model inference.
+- Model scores and labels can vary with model/runtime changes, so observed
+  values should be treated as a snapshot of the tested environment.
 
 ## Manual Test Checklist
 
