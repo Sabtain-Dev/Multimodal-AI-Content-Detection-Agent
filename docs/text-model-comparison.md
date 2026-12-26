@@ -122,7 +122,7 @@ On the shared 101-sample dataset, using threshold `0.50`:
 
 ## Final Architecture & Model Selection
 
-### Strategic Decision: Three-Model Majority Ensemble
+### Strategic Decision: Conservative Three-Model Consensus
 
 1. **Primary English Detector:** `Oxidane/tmr-ai-text-detector`
    * **Role:** Default inference engine for English input. Selected due to superior training dataset size, lower parameter count, 512-token context length, and benchmark performance designed to reduce false positives.
@@ -131,13 +131,13 @@ On the shared 101-sample dataset, using threshold `0.50`:
    * **Role:** Fallback engine for multilingual screening (Chinese, Vietnamese, experimental cross-lingual evaluation).
 
 3. **Third Detector:** `ShantanuT01/gradient-ai-text-detector`
-  * **Role:** Independent supporting signal and tie breaker for the final
-    three-model majority vote.
+  * **Role:** Independent supporting signal for the final unanimous-AI
+    consensus decision.
 
 ### Ensemble Evaluation
 
-The project historically evaluated 101 samples: 51 human and 50 AI. The
-majority result was:
+The project historically evaluated 101 samples: 51 human and 50 AI. The legacy
+two-of-three majority result was:
 
 | Metric | Historical local benchmark |
 |---|---:|
@@ -156,8 +156,8 @@ which has already been used for project testing. The evaluation scripts first
 honor `MULTIMODAL_TEXT_DATASET_DIR`, then use `data/text/evaluation` when local
 data is present; otherwise, the shared resolver can download the Kaggle dataset
 into that local data path. No additional direct Kaggle run is required. The
-previously reported `84.16%` accuracy and `0.8400` F1 majority-vote result is
-retained above.
+previously reported `84.16%` accuracy and `0.8400` F1 legacy majority-vote
+result is retained above.
 
 The historical result improved on the earlier two-model evaluation, which produced
 `56.44%` accuracy and `0.8780` F1 when uncertain disagreements were retained.

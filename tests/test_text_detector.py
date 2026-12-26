@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.detectors.text.preprocessing import validate_and_clean_text
 from src.detectors.text.detector import TextAIDetector
 from src.detectors.text.ensemble import TextDetectorEnsemble
+from src.detectors.text.schemas import TextDetectionResult
 
 def test_validate_text_errors():
     with pytest.raises(TypeError):
@@ -14,6 +15,37 @@ def test_validate_text_errors():
 
     with pytest.raises(ValueError):
         validate_and_clean_text("   \n \t ")
+
+
+def test_ensemble_requires_three_ai_votes(monkeypatch):
+    agent = TextDetectorEnsemble()
+    predictions = iter(
+        ["likely_ai_generated", "likely_ai_generated", "likely_human"]
+    )
+
+    def run_detector(model_name, threshold, text):
+        prediction = next(predictions)
+        ai_score = 0.9 if prediction == "likely_ai_generated" else 0.1
+        return TextDetectionResult(
+            modality="text",
+            prediction=prediction,
+            ai_score=ai_score,
+            human_score=1.0 - ai_score,
+            threshold_used=threshold,
+            model_name=model_name,
+            status="success",
+            chunks_analyzed=1,
+            ai_chunks=1 if prediction == "likely_ai_generated" else 0,
+            aggregation_method="average",
+        )
+
+    monkeypatch.setattr(agent, "_run_single_detector", run_detector)
+    result = agent.detect("Sample text")
+
+    assert result.votes_ai == 2
+    assert result.votes_human == 1
+    assert result.final_prediction == "likely_human"
+    assert result.agreement_strength == "Moderate"
 
 @pytest.mark.slow
 def test_multilingual_detector_inference():

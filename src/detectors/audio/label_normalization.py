@@ -4,21 +4,13 @@ MODEL_1 = "Sayantan090/audio-fake-detector"
 MODEL_2 = "Mahmoud59/wav2vec2-fake-audio-detector"
 
 MODEL_LABEL_MAPS = {
-    MODEL_1: {
-        "FAKE": "AI",
-        "REAL": "HUMAN",
-    },
-    MODEL_2: {
-        "LABEL_0": "AI",
-        "LABEL_1": "HUMAN",
-    },
+    MODEL_1: {"FAKE": "AI", "REAL": "HUMAN"},
+    MODEL_2: {"LABEL_0": "AI", "LABEL_1": "HUMAN"},
 }
 
 
 def normalize_audio_label(model_name: str, raw_label: str) -> str:
-    """
-    Normalize a model's native output label to the canonical AI/HUMAN labels.
-    """
+    """Normalize a model-native label to the canonical AI/HUMAN label."""
     try:
         label_map = MODEL_LABEL_MAPS[model_name]
     except KeyError as exc:
@@ -38,25 +30,36 @@ def build_normalized_prediction(
     native_label: str,
     score: float,
 ) -> Dict[str, Any]:
-    """Build the normalized representation of one model prediction."""
+    """Build a normalized prediction record for one audio model."""
+    score = float(score)
+    if not 0.0 <= score <= 1.0:
+        raise ValueError("score must be between 0.0 and 1.0")
     return {
         "model": model_name,
         "native_label": native_label,
         "normalized_label": normalize_audio_label(model_name, native_label),
-        "score": float(score),
+        "score": score,
     }
 
 
-def compute_confidence_indicator(score: float) -> str:
-    """
-    Maps raw probability score (0.0 to 1.0) to a qualitative confidence indicator.
+def compute_confidence_indicator(
+    score: float,
+    models_agree: bool = True,
+) -> str:
+    """Return a heuristic score band, capped at Moderate on disagreement.
+
+    This is not a calibrated statistical confidence estimate.
     """
     if not 0.0 <= score <= 1.0:
         raise ValueError("Confidence score must be between 0.0 and 1.0")
 
     if score >= 0.90 or score <= 0.10:
-        return "High"
+        indicator = "High"
     elif score >= 0.75 or score <= 0.25:
-        return "Moderate"
+        indicator = "Moderate"
     else:
-        return "Low"
+        indicator = "Low"
+
+    if not models_agree and indicator == "High":
+        return "Moderate"
+    return indicator

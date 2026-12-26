@@ -2,7 +2,7 @@
 
 The text detector currently uses three pretrained models. TMR provides the
 English-focused signal, the multilingual model adds cross-lingual coverage,
-and Gradient provides a third independent signal for majority voting.
+and Gradient provides a third independent signal for conservative consensus.
 
 ## Selection Criteria
 
@@ -38,18 +38,18 @@ For every candidate model, we will evaluate:
 
 The three text models are loaded sequentially to reduce memory pressure. Each
 model produces a normalized `ai_score`, `human_score`, and prediction through
-the shared `TextAIDetector` schema. The ensemble selects the majority class:
+the shared `TextAIDetector` schema. The ensemble uses conservative consensus:
 
-- Two or three AI votes produce `likely_ai_generated`.
-- Two or three human votes produce `likely_human`.
+- Three AI votes produce `likely_ai_generated`.
+- Any result with fewer than three AI votes produces `likely_human`.
 - `agreement_strength` is `Strong` for unanimous votes and `Moderate` for a
   two-to-one vote.
 
 The Gradient checkpoint returns one logit rather than two class logits. The
 detector converts that value with sigmoid before applying the `0.50` threshold.
 
-On the historical 101-sample local benchmark, the three-model majority achieved
-`84.16%` accuracy and `0.8400` F1, compared with `82.18%` accuracy and
+On the historical 101-sample local benchmark, the legacy two-of-three majority
+policy achieved `84.16%` accuracy and `0.8400` F1, compared with `82.18%` accuracy and
 `0.7805` F1 for Gradient alone. These results are dataset-specific and are not
 claims of universal detector accuracy.
 
@@ -66,11 +66,11 @@ Kaggle dataset. No separate Kaggle test run is required.
 ## Current Audio Selection
 
 The completed audio detector uses two audio-classification models with different
-roles. `Sayantan090/audio-fake-detector` supplies supporting evidence and model
+roles. `Sayantan090/audio-fake-detector` supplies a consensus check and model
 agreement telemetry. `Mahmoud59/wav2vec2-fake-audio-detector` is the primary
-decision model: its normalized AI probability is compared with threshold `0.90`
-to choose the final `AI` or `HUMAN` label. The Model 1 output does not override
-the primary decision.
+decision model: its normalized AI probability must meet threshold `0.90` and
+Model 1 must also return `AI` before the final label is `AI`. Otherwise, the
+final label is `HUMAN`.
 
 Native labels are mapped separately for each model: Model 1's `FAKE`/`REAL`
 labels map to `AI`/`HUMAN`, and Model 2's `LABEL_0`/`LABEL_1` labels map to
@@ -79,12 +79,12 @@ descriptions are in [audio-detector.md](./audio-detector.md).
 
 ## Current Image Selection
 
-The image detector currently uses a two-model ensemble rather than the text
-majority-vote pattern. Model 2 is treated as the primary decision maker because
-it offers the direct deployment-oriented classification signal, while Model 1 is
-used as a supporting validator. This policy is intentionally simple and
-lightweight for V1: it keeps the output to a binary `AI` or `HUMAN` label while
-still capturing disagreement cases in the telemetry and capped confidence score.
+The image detector loads two image-classification models and combines their
+AI probabilities. Model 2 is treated as the primary decision maker because it
+offers the direct deployment-oriented classification signal, while Model 1 is
+used as a supporting validator. This policy keeps the output to a binary `AI`
+or `HUMAN` label while capturing disagreement cases in telemetry and the
+capped confidence score.
 
 ## Current Video Selection
 

@@ -40,7 +40,7 @@ def normalize_image_label(raw_label: str) -> str:
     cleaned = str(raw_label).strip().lower()
 
     ai_indicators = {"ai", "artificial", "fake", "generated", "synthetic", "label_1", "1"}
-    human_indicators = {"human", "real", "authentic", "label_0", "0"}
+    human_indicators = {"human", "hum", "real", "authentic", "label_0", "0"}
 
     if cleaned in ai_indicators:
         return "AI"

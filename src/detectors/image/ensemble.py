@@ -41,13 +41,24 @@ def evaluate_image_ensemble(
     m1_score: float,
     m2_score: float,
     m1_raw_label: Optional[str] = None,
-    m2_raw_label: Optional[str] = None
+    m2_raw_label: Optional[str] = None,
+    m1_threshold: float = M1_THRESHOLD,
+    m2_threshold: float = M2_THRESHOLD,
 ) -> Dict[str, Any]:
     """
     Executes ensemble voting and returns complete output payload with telemetry.
     """
-    p1 = "AI" if m1_score >= M1_THRESHOLD else "HUMAN"
-    p2 = "AI" if m2_score >= M2_THRESHOLD else "HUMAN"
+    if not 0.0 <= m1_score <= 1.0:
+        raise ValueError("m1_score must be between 0.0 and 1.0")
+    if not 0.0 <= m2_score <= 1.0:
+        raise ValueError("m2_score must be between 0.0 and 1.0")
+    if not 0.0 <= m1_threshold <= 1.0:
+        raise ValueError("m1_threshold must be between 0.0 and 1.0")
+    if not 0.0 <= m2_threshold <= 1.0:
+        raise ValueError("m2_threshold must be between 0.0 and 1.0")
+
+    p1 = "AI" if m1_score >= m1_threshold else "HUMAN"
+    p2 = "AI" if m2_score >= m2_threshold else "HUMAN"
 
     models_agree = (p1 == p2)
     final_label = choose_final_label(p1, p2)
