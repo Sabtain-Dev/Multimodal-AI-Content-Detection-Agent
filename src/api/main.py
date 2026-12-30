@@ -6,7 +6,7 @@ import tempfile
 import time
 
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from fastapi import (
     FastAPI,
@@ -14,11 +14,8 @@ from fastapi import (
     HTTPException,
     UploadFile,
 )
-
 from fastapi.exceptions import RequestValidationError
-
 from fastapi.responses import JSONResponse
-
 from starlette.concurrency import run_in_threadpool
 
 from src.api.config import (
@@ -27,8 +24,6 @@ from src.api.config import (
     API_PREFIX,
     MAX_IMAGE_SIZE_BYTES,
     MAX_AUDIO_SIZE_BYTES,
-    MAX_IMAGE_SIZE_MB,
-    MAX_AUDIO_SIZE_MB,
     MAX_TEXT_LENGTH,
     UPLOAD_CHUNK_SIZE,
     TEMP_DIRECTORY,
@@ -36,9 +31,8 @@ from src.api.config import (
     ALLOWED_AUDIO_TYPES,
     LOG_LEVEL,
 )
-
 from src.api.dependencies import get_detection_service
-
+from src.api.media_validation import validate_media_file
 from src.api.schemas import (
     TextDetectionRequest,
     DetectionResponse,
@@ -50,10 +44,7 @@ from src.api.schemas import (
 
 logging.basicConfig(
     level=LOG_LEVEL,
-    format=(
-        "%(asctime)s | %(levelname)s | "
-        "%(name)s | %(message)s"
-    ),
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
 
 logger = logging.getLogger(__name__)
@@ -78,8 +69,9 @@ app = FastAPI(
 def error_response(
     message: str,
     error_type: str,
-    modality: str = None,
+    modality: Optional[str] = None,
 ) -> Dict[str, Any]:
+    """Build the standard API error response."""
 
     return {
         "schema_version": "1.0",
@@ -109,7 +101,6 @@ async def validation_exception_handler(
     request,
     exc: RequestValidationError,
 ):
-
     logger.warning(
         "Request validation failed: %s",
         exc.errors(),
@@ -129,7 +120,6 @@ async def http_exception_handler(
     request,
     exc: HTTPException,
 ):
-
     return JSONResponse(
         status_code=exc.status_code,
         content=error_response(
@@ -150,7 +140,6 @@ async def http_exception_handler(
     tags=["System"],
 )
 async def health_check():
-
     return HealthResponse(
         status="healthy",
         application=APP_NAME,
@@ -168,9 +157,7 @@ async def health_check():
     tags=["System"],
 )
 async def readiness_check():
-
     service = get_detection_service()
-
     model_status = service.get_model_status()
 
     models = {
@@ -181,6 +168,8 @@ async def readiness_check():
         for name, initialized in model_status.items()
     }
 
+    # Models are initialized lazily. An uninitialized model does
+    # not mean the service is unavailable.
     return ReadinessResponse(
         ready=True,
         status="ready",
@@ -197,13 +186,13 @@ async def execute_detection(
     file_path: str,
     modality: str,
     original_filename: str,
-    text_content: str = None,
+    text_content: Optional[str] = None,
 ):
+    """Run detection in a worker thread and normalize API metadata."""
 
     start_time = time.perf_counter()
 
     try:
-
         result = await run_in_threadpool(
             service.detect,
             file_path,
@@ -213,24 +202,15 @@ async def execute_detection(
         elapsed = time.perf_counter() - start_time
 
         result["timing"] = {
-            "inference_time_ms": round(
-                elapsed * 1000,
-                3,
-            ),
+            "inference_time_ms": round(elapsed * 1000, 3),
             "unit": "milliseconds",
         }
 
-        # Preserve the original uploaded filename.
-        # Never expose the temporary server filename.
-
         if result.get("input") is not None:
-
             result["input"]["file_name"] = original_filename
-
             result["input"]["file_extension"] = (
                 Path(original_filename).suffix.lower()
             )
-
             result["input"]["mime_type"] = mimetypes.guess_type(
                 original_filename
             )[0]
@@ -246,7 +226,6 @@ async def execute_detection(
         return result
 
     except Exception as exc:
-
         elapsed = time.perf_counter() - start_time
 
         logger.exception(
@@ -267,10 +246,7 @@ async def execute_detection(
                     modality=modality,
                 ),
                 "timing": {
-                    "inference_time_ms": round(
-                        elapsed * 1000,
-                        3,
-                    ),
+                    "inference_time_ms": round(elapsed * 1000, 3),
                     "unit": "milliseconds",
                 },
             },
@@ -278,7 +254,7 @@ async def execute_detection(
 
 
 # ---------------------------------------------------------
-# Temporary upload management
+# Temporary upload management and validation
 # ---------------------------------------------------------
 
 async def save_validated_upload(
@@ -287,28 +263,28 @@ async def save_validated_upload(
     max_size: int,
     modality: str,
 ) -> str:
-    """
-    Validate extension and MIME type.
+    """Save an upload temporarily and validate its actual contents.
 
-    Stream the upload into a temporary file while enforcing
-    the file-size limit.
+    Validation stages:
+    1. Check filename and extension.
+    2. Check the client-declared MIME type.
+    3. Stream the upload while enforcing the size limit.
+    4. Reject empty files.
+    5. Validate the actual media content.
 
-    Caller is responsible for deleting the temporary file.
+    The caller is responsible for deleting the returned temporary file.
     """
 
     if not upload.filename:
-
         raise HTTPException(
             status_code=400,
             detail="Uploaded file must have a filename.",
         )
 
     filename = Path(upload.filename).name
-
     extension = Path(filename).suffix.lower()
 
     if extension not in allowed_types:
-
         raise HTTPException(
             status_code=415,
             detail=(
@@ -324,7 +300,6 @@ async def save_validated_upload(
     expected_mimes = allowed_types[extension]
 
     if declared_mime not in expected_mimes:
-
         raise HTTPException(
             status_code=415,
             detail=(
@@ -334,11 +309,9 @@ async def save_validated_upload(
         )
 
     temporary_path = None
-
     total_size = 0
 
     try:
-
         with tempfile.NamedTemporaryFile(
             mode="wb",
             suffix=extension,
@@ -346,14 +319,10 @@ async def save_validated_upload(
             dir=TEMP_DIRECTORY,
             delete=False,
         ) as temporary_file:
-
             temporary_path = temporary_file.name
 
             while True:
-
-                chunk = await upload.read(
-                    UPLOAD_CHUNK_SIZE
-                )
+                chunk = await upload.read(UPLOAD_CHUNK_SIZE)
 
                 if not chunk:
                     break
@@ -361,12 +330,11 @@ async def save_validated_upload(
                 total_size += len(chunk)
 
                 if total_size > max_size:
-
                     raise HTTPException(
                         status_code=413,
                         detail=(
-                            f"{modality.capitalize()} file "
-                            f"exceeds the maximum size of "
+                            f"{modality.capitalize()} file exceeds "
+                            f"the maximum size of "
                             f"{max_size // (1024 * 1024)} MB."
                         ),
                     )
@@ -374,11 +342,34 @@ async def save_validated_upload(
                 temporary_file.write(chunk)
 
         if total_size == 0:
-
             raise HTTPException(
                 status_code=400,
                 detail="Uploaded file is empty.",
             )
+
+        # New Step 2 validation:
+        # Do not trust the extension or MIME type alone.
+        try:
+            validate_media_file(
+                file_path=temporary_path,
+                extension=extension,
+                modality=modality,
+            )
+        except ValueError as exc:
+            logger.warning(
+                "Rejected invalid %s upload (%s): %s",
+                modality,
+                extension,
+                exc,
+            )
+
+            raise HTTPException(
+                status_code=415,
+                detail=(
+                    f"Uploaded {modality} content is invalid "
+                    "or does not match its file extension."
+                ),
+            ) from exc
 
         logger.info(
             "%s upload validated: %s bytes",
@@ -389,17 +380,11 @@ async def save_validated_upload(
         return temporary_path
 
     except Exception:
-
         if temporary_path:
-
-            Path(temporary_path).unlink(
-                missing_ok=True
-            )
-
+            Path(temporary_path).unlink(missing_ok=True)
         raise
 
     finally:
-
         await upload.close()
 
 
@@ -415,20 +400,16 @@ async def save_validated_upload(
 async def detect_text(
     request: TextDetectionRequest,
 ):
-
     start_time = time.perf_counter()
+    temporary_path = None
 
     if len(request.text) > MAX_TEXT_LENGTH:
-
         raise HTTPException(
             status_code=413,
             detail="Text input exceeds the configured limit.",
         )
 
-    temporary_path = None
-
     try:
-
         with tempfile.NamedTemporaryFile(
             mode="w",
             encoding="utf-8",
@@ -437,14 +418,12 @@ async def detect_text(
             dir=TEMP_DIRECTORY,
             delete=False,
         ) as temporary_file:
-
             temporary_file.write(request.text)
-
             temporary_path = temporary_file.name
 
         service = get_detection_service()
 
-        result = await execute_detection(
+        return await execute_detection(
             service=service,
             file_path=temporary_path,
             modality="text",
@@ -452,18 +431,9 @@ async def detect_text(
             text_content=request.text,
         )
 
-        if isinstance(result, JSONResponse):
-            return result
-
-        return result
-
     finally:
-
         if temporary_path:
-
-            Path(temporary_path).unlink(
-                missing_ok=True
-            )
+            Path(temporary_path).unlink(missing_ok=True)
 
         elapsed = time.perf_counter() - start_time
 
@@ -485,11 +455,9 @@ async def detect_text(
 async def detect_image(
     file: UploadFile = File(...),
 ):
-
     temporary_path = None
 
     try:
-
         temporary_path = await save_validated_upload(
             upload=file,
             allowed_types=ALLOWED_IMAGE_TYPES,
@@ -499,22 +467,16 @@ async def detect_image(
 
         service = get_detection_service()
 
-        result = await execute_detection(
+        return await execute_detection(
             service=service,
             file_path=temporary_path,
             modality="image",
             original_filename=Path(file.filename).name,
         )
 
-        return result
-
     finally:
-
         if temporary_path:
-
-            Path(temporary_path).unlink(
-                missing_ok=True
-            )
+            Path(temporary_path).unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------
@@ -529,11 +491,9 @@ async def detect_image(
 async def detect_audio(
     file: UploadFile = File(...),
 ):
-
     temporary_path = None
 
     try:
-
         temporary_path = await save_validated_upload(
             upload=file,
             allowed_types=ALLOWED_AUDIO_TYPES,
@@ -543,22 +503,16 @@ async def detect_audio(
 
         service = get_detection_service()
 
-        result = await execute_detection(
+        return await execute_detection(
             service=service,
             file_path=temporary_path,
             modality="audio",
             original_filename=Path(file.filename).name,
         )
 
-        return result
-
     finally:
-
         if temporary_path:
-
-            Path(temporary_path).unlink(
-                missing_ok=True
-            )
+            Path(temporary_path).unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------
@@ -567,21 +521,10 @@ async def detect_audio(
 
 @app.on_event("startup")
 async def startup_event():
-
-    logger.info(
-        "%s starting.",
-        APP_NAME,
-    )
-
-    logger.info(
-        "Model initialization is lazy."
-    )
+    logger.info("%s starting.", APP_NAME)
+    logger.info("Model initialization is lazy.")
 
 
 @app.on_event("shutdown")
 async def shutdown_event():
-
-    logger.info(
-        "%s shutting down.",
-        APP_NAME,
-    )
+    logger.info("%s shutting down.", APP_NAME)
