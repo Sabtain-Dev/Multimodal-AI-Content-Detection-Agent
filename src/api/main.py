@@ -5,15 +5,11 @@ import mimetypes
 import tempfile
 import time
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from fastapi import (
-    FastAPI,
-    File,
-    HTTPException,
-    UploadFile,
-)
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
@@ -42,6 +38,10 @@ from src.api.schemas import (
 )
 
 
+# ---------------------------------------------------------
+# Logging
+# ---------------------------------------------------------
+
 logging.basicConfig(
     level=LOG_LEVEL,
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
@@ -49,6 +49,37 @@ logging.basicConfig(
 
 logger = logging.getLogger(__name__)
 
+
+# ---------------------------------------------------------
+# Application lifecycle
+# ---------------------------------------------------------
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    """
+    Manage application startup and shutdown.
+
+    Detector models are deliberately NOT initialized here.
+    They are initialized lazily when their modality is first used.
+    """
+
+    application.state.lifecycle_status = "starting"
+
+    logger.info("%s starting.", APP_NAME)
+    logger.info("Detector model initialization is lazy.")
+
+    try:
+        application.state.lifecycle_status = "running"
+        yield
+
+    finally:
+        application.state.lifecycle_status = "stopped"
+        logger.info("%s shutting down.", APP_NAME)
+
+
+# ---------------------------------------------------------
+# FastAPI application
+# ---------------------------------------------------------
 
 app = FastAPI(
     title=APP_NAME,
@@ -59,6 +90,7 @@ app = FastAPI(
     version=APP_VERSION,
     docs_url="/docs",
     redoc_url="/redoc",
+    lifespan=lifespan,
 )
 
 
@@ -140,6 +172,13 @@ async def http_exception_handler(
     tags=["System"],
 )
 async def health_check():
+    """
+    Return basic application health.
+
+    This endpoint does not initialize the detection service
+    or any detector models.
+    """
+
     return HealthResponse(
         status="healthy",
         application=APP_NAME,
@@ -157,24 +196,99 @@ async def health_check():
     tags=["System"],
 )
 async def readiness_check():
-    service = get_detection_service()
-    model_status = service.get_model_status()
+    """
+    Check whether the detection service is available.
 
-    models = {
-        name: ModelStatus(
-            initialized=initialized,
-            initialization_strategy="lazy",
+    Important:
+    - The service must be obtainable.
+    - Its detection and model-status interfaces must be callable.
+    - Its model-status response must contain all supported modalities.
+    - Individual models may remain uninitialized because initialization
+      is lazy.
+
+    A service that satisfies these conditions can accept requests.
+    """
+
+    try:
+        service = get_detection_service()
+
+        if service is None:
+            raise RuntimeError(
+                "Detection service is not available."
+            )
+
+        if not callable(getattr(service, "detect", None)):
+            raise RuntimeError(
+                "Detection service has no valid detect interface."
+            )
+
+        if not callable(
+            getattr(service, "get_model_status", None)
+        ):
+            raise RuntimeError(
+                "Detection service has no model-status interface."
+            )
+
+        model_status = service.get_model_status()
+
+        if not isinstance(model_status, dict):
+            raise RuntimeError(
+                "Model status must be returned as a dictionary."
+            )
+
+        required_modalities = {
+            "text",
+            "image",
+            "audio",
+        }
+
+        missing_modalities = (
+            required_modalities - set(model_status)
         )
-        for name, initialized in model_status.items()
-    }
 
-    # Models are initialized lazily. An uninitialized model does
-    # not mean the service is unavailable.
-    return ReadinessResponse(
-        ready=True,
-        status="ready",
-        models=models,
-    )
+        if missing_modalities:
+            raise RuntimeError(
+                "Model status is missing modalities: "
+                + ", ".join(sorted(missing_modalities))
+            )
+
+        invalid_statuses = [
+            name
+            for name in required_modalities
+            if not isinstance(model_status[name], bool)
+        ]
+
+        if invalid_statuses:
+            raise RuntimeError(
+                "Invalid model initialization status for: "
+                + ", ".join(sorted(invalid_statuses))
+            )
+
+        models = {
+            name: ModelStatus(
+                initialized=model_status[name],
+                initialization_strategy="lazy",
+            )
+            for name in sorted(required_modalities)
+        }
+
+        # The service is ready to accept requests.
+        # Individual models can initialize on first use.
+        return ReadinessResponse(
+            ready=True,
+            status="ready",
+            models=models,
+        )
+
+    except Exception as exc:
+        logger.exception(
+            "Detection service readiness check failed."
+        )
+
+        raise HTTPException(
+            status_code=503,
+            detail="Detection service is unavailable.",
+        ) from exc
 
 
 # ---------------------------------------------------------
@@ -202,15 +316,20 @@ async def execute_detection(
         elapsed = time.perf_counter() - start_time
 
         result["timing"] = {
-            "inference_time_ms": round(elapsed * 1000, 3),
+            "inference_time_ms": round(
+                elapsed * 1000,
+                3,
+            ),
             "unit": "milliseconds",
         }
 
         if result.get("input") is not None:
             result["input"]["file_name"] = original_filename
+
             result["input"]["file_extension"] = (
                 Path(original_filename).suffix.lower()
             )
+
             result["input"]["mime_type"] = mimetypes.guess_type(
                 original_filename
             )[0]
@@ -246,7 +365,10 @@ async def execute_detection(
                     modality=modality,
                 ),
                 "timing": {
-                    "inference_time_ms": round(elapsed * 1000, 3),
+                    "inference_time_ms": round(
+                        elapsed * 1000,
+                        3,
+                    ),
                     "unit": "milliseconds",
                 },
             },
@@ -263,16 +385,17 @@ async def save_validated_upload(
     max_size: int,
     modality: str,
 ) -> str:
-    """Save an upload temporarily and validate its actual contents.
+    """
+    Save an upload temporarily and validate its actual contents.
 
     Validation stages:
     1. Check filename and extension.
-    2. Check the client-declared MIME type.
-    3. Stream the upload while enforcing the size limit.
+    2. Check client-declared MIME type.
+    3. Stream upload while enforcing the size limit.
     4. Reject empty files.
-    5. Validate the actual media content.
+    5. Validate actual media content.
 
-    The caller is responsible for deleting the returned temporary file.
+    The caller is responsible for deleting the returned file.
     """
 
     if not upload.filename:
@@ -319,10 +442,13 @@ async def save_validated_upload(
             dir=TEMP_DIRECTORY,
             delete=False,
         ) as temporary_file:
+
             temporary_path = temporary_file.name
 
             while True:
-                chunk = await upload.read(UPLOAD_CHUNK_SIZE)
+                chunk = await upload.read(
+                    UPLOAD_CHUNK_SIZE
+                )
 
                 if not chunk:
                     break
@@ -334,8 +460,7 @@ async def save_validated_upload(
                         status_code=413,
                         detail=(
                             f"{modality.capitalize()} file exceeds "
-                            f"the maximum size of "
-                            f"{max_size // (1024 * 1024)} MB."
+                            "the maximum configured size."
                         ),
                     )
 
@@ -347,14 +472,13 @@ async def save_validated_upload(
                 detail="Uploaded file is empty.",
             )
 
-        # New Step 2 validation:
-        # Do not trust the extension or MIME type alone.
         try:
             validate_media_file(
                 file_path=temporary_path,
                 extension=extension,
                 modality=modality,
             )
+
         except ValueError as exc:
             logger.warning(
                 "Rejected invalid %s upload (%s): %s",
@@ -382,6 +506,7 @@ async def save_validated_upload(
     except Exception:
         if temporary_path:
             Path(temporary_path).unlink(missing_ok=True)
+
         raise
 
     finally:
@@ -418,6 +543,7 @@ async def detect_text(
             dir=TEMP_DIRECTORY,
             delete=False,
         ) as temporary_file:
+
             temporary_file.write(request.text)
             temporary_path = temporary_file.name
 
@@ -513,18 +639,3 @@ async def detect_audio(
     finally:
         if temporary_path:
             Path(temporary_path).unlink(missing_ok=True)
-
-
-# ---------------------------------------------------------
-# Application startup and shutdown
-# ---------------------------------------------------------
-
-@app.on_event("startup")
-async def startup_event():
-    logger.info("%s starting.", APP_NAME)
-    logger.info("Model initialization is lazy.")
-
-
-@app.on_event("shutdown")
-async def shutdown_event():
-    logger.info("%s shutting down.", APP_NAME)
