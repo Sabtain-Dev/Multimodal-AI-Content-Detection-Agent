@@ -3,44 +3,41 @@
 import logging
 import threading
 from functools import lru_cache
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
-from src.agent.multimodal_agent import MultimodalAgent
+from src.agent.langgraph_agent import LangGraphDetectionAgent
 
 
 logger = logging.getLogger(__name__)
 
 
 class DetectionService:
-    """
-    Shared detection service.
+    """Shared LangGraph detection service.
 
-    One agent instance is reused across API requests.
+    One LangGraph agent is reused across API requests.
 
-    A resource lock protects lazy model initialization and inference.
+    A resource lock protects lazy detector initialization and
+    inference execution.
     """
 
     def __init__(self) -> None:
-
-        self.agent = MultimodalAgent()
+        self.agent = LangGraphDetectionAgent()
 
         self._lock = threading.RLock()
 
         logger.info(
-            "Detection service created. Models will initialize lazily."
+            "LangGraph detection service created. "
+            "Detector models will initialize lazily."
         )
 
     def detect(
         self,
         file_path: str,
-        text_content: str = None,
+        text_content: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """
-        Execute detection through the existing multimodal agent.
-        """
+        """Execute detection through the LangGraph workflow."""
 
         with self._lock:
-
             return self.agent.detect(
                 file_path=file_path,
                 text_content=text_content,
@@ -48,25 +45,13 @@ class DetectionService:
             )
 
     def get_model_status(self) -> Dict[str, bool]:
-        """
-        Report whether detector instances have been initialized.
+        """Report detector initialization without loading models."""
 
-        This does not trigger model initialization.
-        """
-
-        return {
-            "text": self.agent._text_detector is not None,
-            "image": self.agent._image_detector is not None,
-            "audio": self.agent._audio_detector is not None,
-        }
+        return self.agent.get_model_status()
 
 
 @lru_cache(maxsize=1)
 def get_detection_service() -> DetectionService:
-    """
-    Return one cached detection service.
-
-    The same agent instance is reused across requests.
-    """
+    """Return one cached detection service."""
 
     return DetectionService()
